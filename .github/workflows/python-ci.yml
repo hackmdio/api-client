@@ -5,12 +5,12 @@ on:
     branches: [master, develop]
     paths:
       - 'python/**'
-      - 'nodejs/spec/hackmd-openapi.json'
+      - 'spec/**'
       - '.github/workflows/python-ci.yml'
   pull_request:
     paths:
       - 'python/**'
-      - 'nodejs/spec/hackmd-openapi.json'
+      - 'spec/**'
       - '.github/workflows/python-ci.yml'
 
 permissions:
@@ -19,6 +19,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.14']
     defaults:
       run:
         working-directory: python
@@ -26,37 +29,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 10.33.2
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: python/pnpm-lock.yaml
-
       - name: Set up uv and Python
         uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
-          version: '0.12.18'
-          python-version: '3.13'
+          version: '0.13.9'
+          python-version: ${{ matrix.python-version }}
           working-directory: python
           cache-dependency-glob: python/uv.lock
 
-      - name: Install generator dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Python dependencies
+      - name: Install dependencies
         run: uv sync --frozen
 
       - name: Check generated client
-        run: pnpm check:generated
+        run: |
+          uv run --frozen python scripts/codegen.py
+          git status --porcelain -- . | tee /dev/stderr | (! grep .)
 
-      - name: Compile Python sources
-        run: uv run --frozen pnpm check
+      - name: Lint
+        run: |
+          uv run --frozen ruff check .
+          uv run --frozen ruff format --check .
+
+      - name: Typecheck
+        run: uv run --frozen mypy src tests
 
       - name: Run offline tests
-        run: pnpm test
+        run: uv run --frozen pytest

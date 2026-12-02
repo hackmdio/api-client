@@ -1,66 +1,100 @@
-# Python API client experiment
+# hackmd-api (Python)
 
-An experimental Python API client generated from the same OpenAPI spec as the Node.js client. Not yet published or supported for production use.
+> **Experimental.** Not yet published to PyPI. The API may change.
 
-## Setup
+Python client for the [HackMD API](https://api.hackmd.io/v1/docs), generated from the
+[OpenAPI spec](../spec/hackmd-openapi.json) with
+[openapi-python-client](https://github.com/openapi-generators/openapi-python-client).
+Create an access token in the [developer portal](https://hackmd.io/@docs/developer-portal).
 
-Requires Node.js 22.18+, pnpm 10.33.2, Python 3.10+, and [uv](https://docs.astral.sh/uv/). Run from `python/`:
+## Install
 
-```sh
-pnpm install --frozen-lockfile
-uv sync --frozen
+```bash
+pip install hackmd-api   # once published; for now: pip install ./python
 ```
+
+Requires Python 3.11+.
 
 ## Usage
 
-Save this as `example.py` and run `PYTHONPATH=src uv run python example.py` with `HACKMD_ACCESS_TOKEN` set:
-
 ```python
 import os
-from hackmd_api import API
+from hackmd_api import API, models
 
 with API(os.environ["HACKMD_ACCESS_TOKEN"]) as api:
-    notes = api.list_notes()
-    if notes:
-        note = api.get_note(notes[0].id)
-        print(note.title, note.content)
-
-    # Access any generated operation through api.raw.
-    response = api.raw.list_webhooks()
-    response.raise_for_status()
+    me = api.get_me()
+    note = api.create_note(body=models.CreateNoteBodyType0(title="Hello", content="# Hi"))
+    api.update_note(note.id, body=models.UpdateNoteBody(content="# Updated"))
+    for item in api.list_notes():
+        print(item.id, item.title)
 ```
 
-`API` covers profile, teams, history, personal notes/images, personal folders/order, and team note detail. All generated operations are available through `api.raw`.
+`AsyncAPI` has the same methods as coroutines:
 
-- Methods return generated Pydantic models; no-content responses return `None`. Pass `unwrap_data=False` for the original HTTPX response.
-- `get_note` and `get_team_note` accept `etag=...`; a conditional 304 returns `None`, so keep your cached note.
-- Set `base_url` for a custom server or `retries=0` to disable retries. Only reads, PUT, and DELETE retry network errors, 429, or 5xx; POST/PATCH never retry.
-- HTTP failures raise `HttpResponseError`. Raw operations do not parse responses, retry, or automatically raise HTTP errors.
-- Use the exported `models` for request bodies. A create-note 207 returns `CreateNoteMultiStatusResponse`: the note was created, so do not retry creation.
-- Clear a note description with `api.update_note(note_id, models.UpdateNoteBody(description=None))`; omitting the field leaves it unchanged.
+```python
+async with AsyncAPI(token) as api:
+    notes = await api.list_notes()
+```
+
+- `API` and `AsyncAPI` have one method per API operation, named after its `operationId`
+  (`get_note`, `list_team_notes`, `create_webhook`, ...). Each returns the parsed success body
+  (an [attrs](https://www.attrs.org/) model from `hackmd_api.models`), `None` for empty
+  responses, or `bytes` for NDJSON downloads.
+- Optional fields default to `UNSET`, so they are left out of the request. Pass `None` to send
+  an explicit `null`, e.g. `models.UpdateNoteBody(description=None)` clears a description.
+- Upload images with `File`:
+  `api.upload_note_image(note_id, body=models.UploadNoteImageBody(image=File(payload=f, file_name="a.png", mime_type="image/png")))`.
+
+### Errors and retries
+
+- 4xx and 5xx responses raise `HttpResponseError`, or its subclasses `TooManyRequestsError`
+  (with `user_limit`, `user_remaining`, `reset_after`) and `InternalServerError`. The original
+  response is on `error.response`. Pass `wrap_response_errors=False` to get the generated
+  error models back instead.
+- GET, HEAD, OPTIONS, PUT and DELETE are retried after network errors, 429 and 5xx, with
+  exponential backoff (`retries=3`, `retry_delay=0.1` seconds). Retries stop when
+  `x-ratelimit-userremaining` reaches 0. POST and PATCH are never retried.
+- `base_url` sets the API endpoint for self-hosted HackMD; `timeout` is in seconds.
+
+### Status codes, headers and ETags
+
+Use the generated module with `api.client` when you need the status or headers. A
+conditional request returns `None` on 304:
+
+```python
+from hackmd_api.generated.api.user_notes import get_note
+
+response = get_note.sync_detailed(note_id, client=api.client)
+etag = response.headers["ETag"]
+note = response.parsed
+
+if api.get_note(note_id, if_none_match=etag) is None:
+    ...  # not modified, keep the cached note
+```
 
 ## Development
 
-```sh
-pnpm codegen                # regenerate the raw client
-pnpm check:generated        # detect generated-file drift
-uv run --frozen pnpm check  # compile Python sources
-pnpm test                   # offline tests; no token needed
+Run from `python/` with [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv sync
+uv run python scripts/codegen.py   # regenerate from ../spec/hackmd-openapi.json
+uv run ruff check . && uv run ruff format --check .
+uv run mypy src tests
+uv run pytest                      # offline tests, no token needed
 ```
 
-The custom layer lives in `src/hackmd_api/api.py`. Commit generated files under `src/hackmd_api/generated/`; never edit them by hand. Use these scripts rather than `npx` so the temporary [generator patch](./patches/README.md) is applied.
+- `src/hackmd_api/generated/` (raw client) and `src/hackmd_api/_operations.py` (the
+  `API`/`AsyncAPI` methods) are generated and committed. Do not edit them by hand.
+- Retries and error wrapping live in `src/hackmd_api/_transport.py`, at the HTTP layer, so
+  every generated operation gets them.
 
-Python CI runs generation checks, compilation, and offline tests on Python 3.13. It does not run live tests.
+### Live E2E
 
-## Live E2E
-
-Reuse the ignored `nodejs/.env` with `HACKMD_ACCESS_TOKEN` and optional `HACKMD_API_ENDPOINT`. Environment variables take precedence.
-
-```sh
-HACKMD_E2E_MUTATIONS=0 pnpm test:e2e  # read-only
-HACKMD_E2E_MUTATIONS=1 pnpm test:e2e  # note/folder CRUD, image upload, and ETag
+```bash
+HACKMD_ACCESS_TOKEN=... uv run python tests/e2e/live.py                        # read-only
+HACKMD_ACCESS_TOKEN=... HACKMD_E2E_MUTATIONS=1 uv run python tests/e2e/live.py # writes
 ```
 
-Use a dedicated account and explicitly approve production writes. Never commit tokens or `.env`. Run Node and Python suites sequentially to avoid conflicting folder-order changes.
-
-Tests clean up created notes/folders and restore folder order; cleanup failures fail the suite. Deleted notes remain in trash, and uploaded images may remain in storage. Unavailable folder endpoints are skipped; set `HACKMD_E2E_FOLDERS=0` to skip folder mutations.
+Set `HACKMD_API_ENDPOINT` to target another server, and `HACKMD_E2E_FOLDERS=0` to skip folders.
+Use a dedicated account. Deleted notes stay in trash, and uploaded images may remain.
