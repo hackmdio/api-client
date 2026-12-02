@@ -1,0 +1,70 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [master, develop]
+    paths:
+      - 'rust/**'
+      - 'spec/**'
+      - '.github/workflows/rust-ci.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'spec/**'
+      - '.github/workflows/rust-ci.yml'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  check:
+    name: Check (stable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-stable-${{ hashFiles('rust/Cargo.lock') }}
+
+      - name: Check generated code
+        run: |
+          cargo run --locked -p xtask -- codegen
+          git diff --exit-code -- src/generated
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Examples
+        run: cargo check --locked --examples
+
+      - name: Docs
+        run: cargo doc --locked --no-deps
+
+  msrv:
+    name: MSRV (1.88)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@1.88
+      - name: Check
+        run: cargo check --locked -p hackmd-api --all-targets
