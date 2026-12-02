@@ -1,0 +1,11 @@
+# JavaScript packages only. Python, Go and Rust use their own toolchains
+# (uv, go, cargo); see the root justfile.
+packages:
+  - nodejs
+  - examples/*
+
+overrides:
+  compression@1.8.1: 1.8.2
+  js-yaml@4.1.1: 4.3.2
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
+  minimatch@>=7.0.0 <10.0.0: ^11.0.8

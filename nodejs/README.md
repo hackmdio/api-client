@@ -252,7 +252,8 @@ pnpm codegen
 pnpm check:generated
 ```
 
-The OpenAPI document is committed at `spec/hackmd-openapi.json`, and generated
+The OpenAPI document is committed at the repository root, `../spec/hackmd-openapi.json`
+(shared by every language client), and generated
 sources are committed under `src/generated` so package builds remain offline and
 deterministic.
 

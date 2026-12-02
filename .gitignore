@@ -1,5 +1,6 @@
 # Environment variables
 .env
 .env.*
-!.env.example 
+!.env.example
 node_modules
+.DS_Store

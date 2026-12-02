@@ -3,6 +3,11 @@ name: API reference
 on:
   push:
     branches: [master]
+    paths:
+      - 'nodejs/**'
+      - 'spec/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/pages.yml'
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: nodejs/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
         working-directory: nodejs
