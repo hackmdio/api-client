@@ -13,7 +13,8 @@ Create an access token in the [developer portal](https://hackmd.io/@docs/develop
 
 - All HackMD v1 endpoints: user, notes, folders, teams, trash, versions, comments, webhooks
 - Async with `tokio`
-- Retries with exponential backoff
+- Retries with exponential backoff for GET, PUT and DELETE (POST and PATCH are never retried)
+- Conditional note reads with ETags
 - Typed requests, responses and errors
 
 ## Installation
@@ -58,7 +59,7 @@ let options = ApiClientOptions {
     wrap_response_errors: true, // map non-2xx responses to ApiError variants
     timeout: Some(Duration::from_secs(30)),
     retry_options: Some(RetryOptions {
-        max_retries: 3, // retries 429, 5xx and connection errors
+        max_retries: 3, // GET/PUT/DELETE after 429, 5xx and connection errors
         base_delay: Duration::from_millis(100),
     }),
 };
@@ -80,6 +81,7 @@ let client = ApiClient::with_base_url(&token, "https://your-hackmd.example/api/v
 
 - `get_note_list()`
 - `get_note(note_id)`
+- `get_note_conditional(note_id, etag)` - `Conditional::NotModified` on 304, otherwise the note and its ETag
 - `create_note(options)`
 - `create_note_content(content)` - create from a Markdown string
 - `update_note(note_id, options)`
@@ -112,6 +114,7 @@ let note = result.into_note();
 - `get_teams()`
 - `get_team_notes(team_path)`
 - `get_team_note(team_path, note_id)`
+- `get_team_note_conditional(team_path, note_id, etag)`
 - `create_team_note(team_path, options)`
 - `create_team_note_content(team_path, content)`
 - `update_team_note(team_path, note_id, options)`
@@ -169,6 +172,21 @@ Team webhooks take `team_path` first: `list_team_webhooks`, `create_team_webhook
 let teams = client.raw().list_teams().await?.into_inner();
 ```
 
+## Conditional reads
+
+```rust
+use hackmd_api::Conditional;
+
+let mut etag = None;
+match client.get_note_conditional(note_id, etag.as_deref()).await? {
+    Conditional::Modified { value, etag: new_etag } => {
+        println!("{}", value.content);
+        etag = new_etag;
+    }
+    Conditional::NotModified => {} // keep the cached note
+}
+```
+
 ## Error Handling
 
 ```rust
@@ -177,12 +195,16 @@ use hackmd_api::ApiError;
 match client.get_me().await {
     Ok(user) => println!("User: {}", user.name),
     Err(ApiError::TooManyRequests(err)) => {
-        println!("Rate limited: {}/{} remaining", err.user_remaining, err.user_limit);
+        println!("Rate limited: {:?}/{:?} remaining", err.user_remaining, err.user_limit);
     }
     Err(ApiError::InternalServer(err)) => println!("Server error: {}", err.message),
+    Err(ApiError::HttpResponse(err)) => println!("HTTP {}: {}", err.code, err.body),
     Err(err) => println!("Error: {err}"),
 }
 ```
+
+Error messages never include the response body, so they are safe to log. The body is in the
+error's `body` field. Retries stop early when `x-ratelimit-userremaining` reaches 0.
 
 ## Types
 
@@ -190,6 +212,15 @@ Types are generated from the spec and exported at the crate root.
 
 - Timestamps are `Timestamp`, which dereferences to `chrono::DateTime<Utc>`.
 - In `UpdateNoteOptions` and `UpdateFolderOptions`, `None` keeps a field, `Some(None)` clears it, `Some(Some(v))` sets it.
+
+## Migrating from hackmd-api-client-rs 0.4
+
+- Crate renamed: `hackmd-api-client-rs` → `hackmd-api`, `hackmd_api_client_rs::` → `hackmd_api::`
+- POST and PATCH requests (creates, updates, pings, uploads) are no longer retried
+- Retries wait `base_delay * 2^n` from the first retry (was `base_delay * 2^(n-1)`)
+- Error messages no longer include the response body; read the new `body` field
+- `TooManyRequestsError::user_limit` and `user_remaining` are `Option<u32>` (`None` when the header is missing)
+- `add_notes_to_folder`, `add_notes_to_team_folder` and `get_trash_note` are not available until the shared spec includes them
 
 ## Migrating from 0.3
 

@@ -11,7 +11,7 @@ impl ApiClient {
 
     /// `POST /folders`: create a folder.
     pub async fn create_folder(&self, payload: &CreateFolderOptions) -> Result<ApiFolder> {
-        self.send(|| self.raw.create_folder(payload)).await
+        self.send_once(|| self.raw.create_folder(payload)).await
     }
 
     /// `GET /folders/{folderId}`.
@@ -27,7 +27,7 @@ impl ApiClient {
         payload: &UpdateFolderOptions,
     ) -> Result<()> {
         Self::require_non_empty("folder_id", folder_id)?;
-        self.send(|| self.raw.update_folder(folder_id, payload))
+        self.send_once(|| self.raw.update_folder(folder_id, payload))
             .await
     }
 

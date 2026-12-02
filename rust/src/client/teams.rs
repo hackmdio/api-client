@@ -24,6 +24,20 @@ impl ApiClient {
             .await
     }
 
+    /// `GET /teams/{teamPath}/notes/{noteId}` with `If-None-Match`. See
+    /// [`ApiClient::get_note_conditional`].
+    pub async fn get_team_note_conditional(
+        &self,
+        team_path: &str,
+        note_id: &str,
+        etag: Option<&str>,
+    ) -> Result<crate::Conditional<SingleNote>> {
+        Self::require_non_empty("team_path", team_path)?;
+        Self::require_non_empty("note_id", note_id)?;
+        self.send_conditional(|| self.raw.get_team_note(team_path, note_id, etag))
+            .await
+    }
+
     /// `POST /teams/{teamPath}/notes`. See [`ApiClient::create_note`].
     pub async fn create_team_note(
         &self,
@@ -32,7 +46,7 @@ impl ApiClient {
     ) -> Result<CreateNoteResult> {
         Self::require_non_empty("team_path", team_path)?;
         let body = CreateNoteBody::CreateNoteOptions(payload.clone());
-        self.send(|| self.raw.create_team_note(team_path, &body))
+        self.send_once(|| self.raw.create_team_note(team_path, &body))
             .await
     }
 
@@ -44,7 +58,7 @@ impl ApiClient {
     ) -> Result<CreateNoteResult> {
         Self::require_non_empty("team_path", team_path)?;
         let body = CreateNoteBody::String(content.to_string());
-        self.send(|| self.raw.create_team_note(team_path, &body))
+        self.send_once(|| self.raw.create_team_note(team_path, &body))
             .await
     }
 
@@ -57,7 +71,7 @@ impl ApiClient {
     ) -> Result<()> {
         Self::require_non_empty("team_path", team_path)?;
         Self::require_non_empty("note_id", note_id)?;
-        self.send(|| self.raw.update_team_note(team_path, note_id, payload))
+        self.send_once(|| self.raw.update_team_note(team_path, note_id, payload))
             .await
     }
 
@@ -96,7 +110,7 @@ impl ApiClient {
         payload: &CreateFolderOptions,
     ) -> Result<ApiFolder> {
         Self::require_non_empty("team_path", team_path)?;
-        self.send(|| self.raw.create_team_folder(team_path, payload))
+        self.send_once(|| self.raw.create_team_folder(team_path, payload))
             .await
     }
 
@@ -117,7 +131,7 @@ impl ApiClient {
     ) -> Result<()> {
         Self::require_non_empty("team_path", team_path)?;
         Self::require_non_empty("folder_id", folder_id)?;
-        self.send(|| self.raw.update_team_folder(team_path, folder_id, payload))
+        self.send_once(|| self.raw.update_team_folder(team_path, folder_id, payload))
             .await
     }
 

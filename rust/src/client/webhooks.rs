@@ -31,7 +31,7 @@ impl ApiClient {
             >,
         >,
     {
-        self.retry_request(|| async {
+        self.retry_request(crate::Retry::Idempotent, || async {
             match operation().await {
                 Ok(stream) => {
                     let chunks: Vec<bytes::Bytes> =
@@ -63,7 +63,7 @@ impl ApiClient {
         &self,
         payload: &CreateApiWebhookBody,
     ) -> Result<CreateWebhookResponse> {
-        self.send(|| self.raw.create_webhook(payload)).await
+        self.send_once(|| self.raw.create_webhook(payload)).await
     }
 
     /// `GET /webhooks/{hookId}`.
@@ -79,7 +79,7 @@ impl ApiClient {
         payload: &UpdateApiWebhookBody,
     ) -> Result<ApiWebhook> {
         Self::require_non_empty("hook_id", hook_id)?;
-        self.send(|| self.raw.update_webhook(hook_id, payload))
+        self.send_once(|| self.raw.update_webhook(hook_id, payload))
             .await
     }
 
@@ -92,7 +92,7 @@ impl ApiClient {
     /// `POST /webhooks/{hookId}/ping`: send a test delivery.
     pub async fn ping_webhook(&self, hook_id: &str) -> Result<()> {
         Self::require_non_empty("hook_id", hook_id)?;
-        self.send(|| self.raw.ping_webhook(hook_id)).await
+        self.send_once(|| self.raw.ping_webhook(hook_id)).await
     }
 
     /// `GET /webhooks/{hookId}/deliveries`.
@@ -143,7 +143,7 @@ impl ApiClient {
         payload: &CreateApiWebhookBody,
     ) -> Result<CreateTeamWebhookResponse> {
         Self::require_non_empty("team_path", team_path)?;
-        self.send(|| self.raw.create_team_webhook(team_path, payload))
+        self.send_once(|| self.raw.create_team_webhook(team_path, payload))
             .await
     }
 
@@ -164,7 +164,7 @@ impl ApiClient {
     ) -> Result<ApiWebhook> {
         Self::require_non_empty("team_path", team_path)?;
         Self::require_non_empty("hook_id", hook_id)?;
-        self.send(|| self.raw.update_team_webhook(team_path, hook_id, payload))
+        self.send_once(|| self.raw.update_team_webhook(team_path, hook_id, payload))
             .await
     }
 
@@ -180,7 +180,7 @@ impl ApiClient {
     pub async fn ping_team_webhook(&self, team_path: &str, hook_id: &str) -> Result<()> {
         Self::require_non_empty("team_path", team_path)?;
         Self::require_non_empty("hook_id", hook_id)?;
-        self.send(|| self.raw.ping_team_webhook(team_path, hook_id))
+        self.send_once(|| self.raw.ping_team_webhook(team_path, hook_id))
             .await
     }
 

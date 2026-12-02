@@ -10,7 +10,7 @@ This repository contains client packages for the [HackMD API](https://hackmd.io/
 
 ## Clients
 
-Every client is generated from the same OpenAPI spec, [`spec/hackmd-openapi.json`](./spec/hackmd-openapi.json), and adds the same retries, errors and ETag handling on top. [docs/conformance.md](./docs/conformance.md) lists the shared rules and the known gaps.
+Every client is generated from the same OpenAPI spec, [`spec/hackmd-openapi.json`](./spec/hackmd-openapi.json), and adds the same retries, errors and ETag handling on top. [docs/conformance.md](./docs/conformance.md) lists the shared rules and how each client meets them.
 
 | Language | Package | Generator | Status |
 |---|---|---|---|

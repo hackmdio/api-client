@@ -2,7 +2,7 @@
 //! expects and decodes the documented response.
 
 use hackmd_api::{
-    ApiClient, ApiClientOptions, ApiError, ApiNoteFeatures, ApiNoteFeaturesEmojiReply,
+    ApiClient, ApiClientOptions, ApiError, ApiNoteFeatures, ApiNoteFeaturesEmojiReply, Conditional,
     CreateFolderOptions, CreateNoteOptions, ListVersionsOptions, PageOptions, RetryOptions,
     UpdateFolderOptions, UpdateNoteOptions,
 };
@@ -489,18 +489,22 @@ async fn webhook_deliveries_paging_and_export() {
 // --- errors and retries -----------------------------------------------------
 
 #[tokio::test]
-async fn error_response_keeps_body_detail() {
+async fn error_keeps_body_out_of_the_message() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/me"))
-        .respond_with(ResponseTemplate::new(401).set_body_string("invalid token"))
+        .respond_with(ResponseTemplate::new(401).set_body_string("private-note-body"))
         .mount(&server)
         .await;
 
-    match client(&server).get_me().await.unwrap_err() {
+    let error = client(&server).get_me().await.unwrap_err();
+    let message = error.to_string();
+    assert!(!message.contains("private-note-body"), "{message}");
+    assert!(!message.contains(TOKEN), "{message}");
+    match error {
         ApiError::HttpResponse(error) => {
             assert_eq!(error.code, 401);
-            assert!(error.message.contains("invalid token"));
+            assert_eq!(error.body, "private-note-body");
         }
         error => panic!("expected HTTP response error, got {error:?}"),
     }
@@ -531,7 +535,7 @@ async fn rate_limit_is_retried_then_succeeds() {
 }
 
 #[tokio::test]
-async fn rate_limit_error_carries_headers_when_retries_run_out() {
+async fn rate_limit_stops_retrying_once_the_quota_is_used_up() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/teams"))
@@ -541,18 +545,18 @@ async fn rate_limit_error_carries_headers_when_retries_run_out() {
                 .insert_header("x-ratelimit-userremaining", "0")
                 .insert_header("x-ratelimit-userreset", "1710000000"),
         )
-        .expect(2)
+        .expect(1)
         .mount(&server)
         .await;
 
-    match client_with_fast_retries(&server, 1)
+    match client_with_fast_retries(&server, 3)
         .get_teams()
         .await
         .unwrap_err()
     {
         ApiError::TooManyRequests(error) => {
-            assert_eq!(error.user_limit, 100);
-            assert_eq!(error.user_remaining, 0);
+            assert_eq!(error.user_limit, Some(100));
+            assert_eq!(error.user_remaining, Some(0));
             assert_eq!(error.reset_after, Some(1_710_000_000));
         }
         error => panic!("expected TooManyRequests, got {error:?}"),
@@ -575,10 +579,131 @@ async fn server_errors_map_to_internal_server() {
     {
         ApiError::InternalServer(error) => {
             assert_eq!(error.code, 503);
-            assert!(error.message.contains("maintenance"));
+            assert_eq!(error.body, "maintenance");
         }
         error => panic!("expected InternalServer, got {error:?}"),
     }
+}
+
+#[tokio::test]
+async fn post_and_patch_are_never_retried() {
+    let server = MockServer::start().await;
+    for verb in ["POST", "PATCH"] {
+        Mock::given(method(verb))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let client = client_with_fast_retries(&server, 3);
+
+    let created = client.create_note(&CreateNoteOptions::default()).await;
+    assert!(matches!(created, Err(ApiError::InternalServer(_))));
+    let updated = client
+        .update_note("note-123", &UpdateNoteOptions::default())
+        .await;
+    assert!(matches!(updated, Err(ApiError::InternalServer(_))));
+}
+
+#[tokio::test]
+async fn upload_is_never_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/notes/note-123/images"))
+        .respond_with(ResponseTemplate::new(503))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = client_with_fast_retries(&server, 3)
+        .upload_note_image(
+            "note-123",
+            bytes::Bytes::from_static(b"png"),
+            "image.png",
+            "image/png",
+        )
+        .await;
+    assert!(matches!(result, Err(ApiError::InternalServer(_))));
+}
+
+#[tokio::test]
+async fn delete_is_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/notes/note-123"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/notes/note-123"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    client_with_fast_retries(&server, 3)
+        .delete_note("note-123")
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn conditional_note_reads_use_etags() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/notes/note-123"))
+        .and(header("if-none-match", "W/\"one\""))
+        .respond_with(ResponseTemplate::new(304).insert_header("etag", "W/\"one\""))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/notes/note-123"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("etag", "W/\"one\"")
+                .set_body_json(single_note_json(None, "Title", "Body")),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/teams/docs/notes/note-123"))
+        .and(header("if-none-match", "stale"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(single_note_json(
+            Some("docs"),
+            "Title",
+            "Body",
+        )))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = client(&server);
+
+    let etag = match client.get_note_conditional("note-123", None).await.unwrap() {
+        Conditional::Modified { value, etag } => {
+            assert_eq!(value.content, "Body");
+            etag.expect("ETag header")
+        }
+        Conditional::NotModified => panic!("first read cannot be 304"),
+    };
+    assert_eq!(etag, "W/\"one\"");
+    assert!(matches!(
+        client
+            .get_note_conditional("note-123", Some(&etag))
+            .await
+            .unwrap(),
+        Conditional::NotModified
+    ));
+    assert!(matches!(
+        client
+            .get_team_note_conditional("docs", "note-123", Some("stale"))
+            .await
+            .unwrap(),
+        Conditional::Modified { etag: None, .. }
+    ));
 }
 
 #[tokio::test]

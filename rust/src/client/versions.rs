@@ -42,7 +42,7 @@ impl ApiClient {
         payload: &CreateNoteVersionBody,
     ) -> Result<NoteVersionMetadata> {
         Self::require_non_empty("note_id", note_id)?;
-        self.send(|| self.raw.create_version(note_id, payload))
+        self.send_once(|| self.raw.create_version(note_id, payload))
             .await
     }
 
@@ -53,7 +53,7 @@ impl ApiClient {
         payload: &UpdateNoteVersionBody,
     ) -> Result<NoteVersionMetadata> {
         Self::require_non_empty("note_id", note_id)?;
-        self.send(|| self.raw.update_version(note_id, payload))
+        self.send_once(|| self.raw.update_version(note_id, payload))
             .await
     }
 

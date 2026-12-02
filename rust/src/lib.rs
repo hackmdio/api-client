@@ -51,11 +51,29 @@ pub type UpdateFolderOrderOptions = UpdateFolderOrderBody;
 pub type NoteFeatures = ApiNoteFeatures;
 
 use crate::error::MissingRequiredArgument;
-use reqwest::{header, Client as HttpClient, Url};
+use reqwest::{header, Client as HttpClient, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use std::{future::Future, time};
 
 const DEFAULT_BASE_URL: &str = "https://api.hackmd.io/v1/";
+
+/// The result of a conditional read with `If-None-Match`.
+#[derive(Debug, Clone)]
+pub enum Conditional<T> {
+    /// `200`: the current value, and its ETag for the next conditional read.
+    Modified { value: T, etag: Option<String> },
+    /// `304`: the value matching the ETag is still current.
+    NotModified,
+}
+
+/// Whether a request may be sent again after a transient failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Retry {
+    /// GET, PUT, DELETE: replaying is safe.
+    Idempotent,
+    /// POST, PATCH: never replayed, so a write is not applied twice.
+    Never,
+}
 
 #[derive(Debug, Clone)]
 pub struct ApiClientOptions {
@@ -65,8 +83,10 @@ pub struct ApiClientOptions {
     pub wrap_response_errors: bool,
     /// Per-request timeout.
     pub timeout: Option<time::Duration>,
-    /// Retry rate-limited, 5xx and transport failures with exponential
-    /// backoff. `None` disables retries.
+    /// Retry GET, PUT and DELETE requests after rate limiting, 5xx and
+    /// transport failures, with exponential backoff. POST and PATCH are never
+    /// retried, and retries stop once the rate-limit quota is used up. `None`
+    /// disables retries.
     pub retry_options: Option<RetryOptions>,
 }
 
@@ -82,6 +102,9 @@ impl Default for ApiClientOptions {
 
 #[derive(Debug, Clone)]
 pub struct RetryOptions {
+    /// Extra attempts after the first request.
+    ///
+    /// Attempt `n` (from 1) waits `base_delay * 2^n`.
     pub max_retries: u32,
     pub base_delay: time::Duration,
 }
@@ -194,8 +217,8 @@ impl ApiClient {
         }
     }
 
-    /// Runs a generated operation with retries and error mapping, returning
-    /// the response body.
+    /// Runs an idempotent (GET, PUT, DELETE) generated operation with retries
+    /// and error mapping, returning the response body.
     ///
     /// A 2xx status that the spec does not document is still treated as
     /// success and its body decoded as `T`. Operations without a response body
@@ -206,7 +229,57 @@ impl ApiClient {
         F: Fn() -> Fut,
         Fut: Future<Output = std::result::Result<raw::ResponseValue<T>, raw::Error>>,
     {
-        self.retry_request(|| async {
+        self.send_with(Retry::Idempotent, operation).await
+    }
+
+    /// Like [`Self::send`], for POST and PATCH: sent once, never retried.
+    async fn send_once<T, F, Fut>(&self, operation: F) -> Result<T>
+    where
+        T: DeserializeOwned,
+        F: Fn() -> Fut,
+        Fut: Future<Output = std::result::Result<raw::ResponseValue<T>, raw::Error>>,
+    {
+        self.send_with(Retry::Never, operation).await
+    }
+
+    /// Runs a conditional GET: a `304` becomes [`Conditional::NotModified`]
+    /// instead of an error.
+    async fn send_conditional<T, F, Fut>(&self, operation: F) -> Result<Conditional<T>>
+    where
+        F: Fn() -> Fut,
+        Fut: Future<Output = std::result::Result<raw::ResponseValue<T>, raw::Error>>,
+    {
+        self.retry_request(Retry::Idempotent, || async {
+            match operation().await {
+                Ok(value) => {
+                    let etag = value
+                        .headers()
+                        .get(header::ETAG)
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    Ok(Conditional::Modified {
+                        value: value.into_inner(),
+                        etag,
+                    })
+                }
+                Err(raw::Error::UnexpectedResponse(response))
+                    if response.status() == StatusCode::NOT_MODIFIED =>
+                {
+                    Ok(Conditional::NotModified)
+                }
+                Err(err) => Err(ApiError::from_raw(err, self.options.wrap_response_errors).await),
+            }
+        })
+        .await
+    }
+
+    async fn send_with<T, F, Fut>(&self, retry: Retry, operation: F) -> Result<T>
+    where
+        T: DeserializeOwned,
+        F: Fn() -> Fut,
+        Fut: Future<Output = std::result::Result<raw::ResponseValue<T>, raw::Error>>,
+    {
+        self.retry_request(retry, || async {
             match operation().await {
                 Ok(value) => Ok(value.into_inner()),
                 Err(raw::Error::UnexpectedResponse(response)) if response.status().is_success() => {
@@ -222,14 +295,14 @@ impl ApiClient {
         .await
     }
 
-    async fn retry_request<F, Fut, T>(&self, operation: F) -> Result<T>
+    async fn retry_request<F, Fut, T>(&self, retry: Retry, operation: F) -> Result<T>
     where
         F: Fn() -> Fut,
         Fut: Future<Output = Result<T>>,
     {
-        let retry_options = match &self.options.retry_options {
-            Some(config) => config,
-            None => return operation().await,
+        let retry_options = match (&self.options.retry_options, retry) {
+            (Some(config), Retry::Idempotent) => config,
+            _ => return operation().await,
         };
 
         let mut attempt = 0;
@@ -239,9 +312,9 @@ impl ApiClient {
                 Err(err)
                     if attempt < retry_options.max_retries && self.is_retryable_error(&err) =>
                 {
+                    attempt += 1;
                     let delay = self.exponential_backoff(attempt, retry_options.base_delay);
                     tokio::time::sleep(delay).await;
-                    attempt += 1;
                 }
                 Err(err) => return Err(err),
             }
@@ -250,7 +323,8 @@ impl ApiClient {
 
     fn is_retryable_error(&self, error: &ApiError) -> bool {
         match error {
-            ApiError::TooManyRequests(_) => true,
+            // Retrying cannot succeed once the quota is used up.
+            ApiError::TooManyRequests(err) => err.user_remaining != Some(0),
             ApiError::InternalServer(_) => true,
             ApiError::Reqwest(req_err) => {
                 req_err.is_timeout() || req_err.is_connect() || req_err.is_request()
@@ -304,26 +378,31 @@ mod tests {
     }
 
     #[test]
-    fn rate_limit_errors_are_retryable() {
+    fn rate_limit_errors_are_retryable_until_the_quota_is_used_up() {
         let client = ApiClient::new("test_token").unwrap();
-        let error = ApiError::TooManyRequests(TooManyRequestsError {
-            message: "Too many requests".to_string(),
-            code: 429,
-            status_text: "Too Many Requests".to_string(),
-            user_limit: 60,
-            user_remaining: 0,
-            reset_after: Some(1),
-        });
-        assert!(client.is_retryable_error(&error));
+        let error = |user_remaining| {
+            ApiError::TooManyRequests(TooManyRequestsError {
+                message: "Too many requests".to_string(),
+                code: 429,
+                status_text: "Too Many Requests".to_string(),
+                body: String::new(),
+                user_limit: Some(60),
+                user_remaining,
+                reset_after: Some(1),
+            })
+        };
+        assert!(client.is_retryable_error(&error(Some(5))));
+        assert!(client.is_retryable_error(&error(None)));
+        assert!(!client.is_retryable_error(&error(Some(0))));
     }
 
     #[test]
     fn exponential_backoff_doubles_between_attempts() {
         let client = ApiClient::new("test_token").unwrap();
         let base = time::Duration::from_millis(100);
-        assert_eq!(client.exponential_backoff(0, base), base);
         assert_eq!(client.exponential_backoff(1, base), base * 2);
         assert_eq!(client.exponential_backoff(2, base), base * 4);
+        assert_eq!(client.exponential_backoff(3, base), base * 8);
     }
 
     #[test]

@@ -19,6 +19,8 @@ pub struct HttpResponseError {
     pub message: String,
     pub code: u16,
     pub status_text: String,
+    /// The response body. Kept out of `message`, which may end up in logs.
+    pub body: String,
 }
 
 impl fmt::Display for HttpResponseError {
@@ -47,6 +49,8 @@ pub struct InternalServerError {
     pub message: String,
     pub code: u16,
     pub status_text: String,
+    /// The response body. Kept out of `message`, which may end up in logs.
+    pub body: String,
 }
 
 impl fmt::Display for InternalServerError {
@@ -62,18 +66,23 @@ pub struct TooManyRequestsError {
     pub message: String,
     pub code: u16,
     pub status_text: String,
-    pub user_limit: u32,
-    pub user_remaining: u32,
+    /// The response body. Kept out of `message`, which may end up in logs.
+    pub body: String,
+    /// `x-ratelimit-userlimit`, when the response has it.
+    pub user_limit: Option<u32>,
+    /// `x-ratelimit-userremaining`, when the response has it.
+    pub user_remaining: Option<u32>,
+    /// `x-ratelimit-userreset`, when the response has it.
     pub reset_after: Option<u64>,
 }
 
 impl fmt::Display for TooManyRequestsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} ({}): {}/{} requests remaining",
-            self.message, self.code, self.user_remaining, self.user_limit
-        )
+        write!(f, "{} ({})", self.message, self.code)?;
+        if let (Some(remaining), Some(limit)) = (self.user_remaining, self.user_limit) {
+            write!(f, ": {remaining}/{limit} requests remaining")?;
+        }
+        Ok(())
     }
 }
 
@@ -152,7 +161,8 @@ impl ApiError {
     /// With `wrap_response_errors`, 429 becomes [`ApiError::TooManyRequests`]
     /// (with HackMD's rate-limit headers), 5xx becomes
     /// [`ApiError::InternalServer`], and anything else
-    /// [`ApiError::HttpResponse`]; the response body is kept in the message.
+    /// [`ApiError::HttpResponse`]. The response body is kept in the error's
+    /// `body` field, never in its message.
     /// Without it, the plain [`reqwest::Error`] is returned.
     pub(crate) async fn from_response(response: Response, wrap_response_errors: bool) -> Self {
         let status = response.status();
@@ -167,37 +177,33 @@ impl ApiError {
         }
 
         let status_text = status.canonical_reason().unwrap_or("Unknown").to_string();
-        let user_limit = header_value(&response, "x-ratelimit-userlimit").unwrap_or(0);
-        let user_remaining = header_value(&response, "x-ratelimit-userremaining").unwrap_or(0);
+        let user_limit = header_value(&response, "x-ratelimit-userlimit");
+        let user_remaining = header_value(&response, "x-ratelimit-userremaining");
         let reset_after = header_value(&response, "x-ratelimit-userreset");
-        let error_body = response.text().await.unwrap_or_default();
-        let error_detail = if error_body.trim().is_empty() {
-            String::new()
-        } else {
-            format!(": {}", error_body.trim())
-        };
+        let body = response.text().await.unwrap_or_default();
         let code = status.as_u16();
 
         match status {
             StatusCode::TOO_MANY_REQUESTS => ApiError::TooManyRequests(TooManyRequestsError {
-                message: format!("Too many requests ({code} {status_text}){error_detail}"),
+                message: format!("Too many requests ({code} {status_text})"),
                 code,
                 status_text,
+                body,
                 user_limit,
                 user_remaining,
                 reset_after,
             }),
             _ if status.is_server_error() => ApiError::InternalServer(InternalServerError {
-                message: format!("HackMD internal error ({code} {status_text}){error_detail}"),
+                message: format!("HackMD internal error ({code} {status_text})"),
                 code,
                 status_text,
+                body,
             }),
             _ => ApiError::HttpResponse(HttpResponseError {
-                message: format!(
-                    "Received an error response ({code} {status_text}) from HackMD{error_detail}"
-                ),
+                message: format!("Received an error response ({code} {status_text}) from HackMD"),
                 code,
                 status_text,
+                body,
             }),
         }
     }
@@ -228,6 +234,7 @@ impl ApiError {
                     message: format!("Received an error response ({status}) from HackMD"),
                     code: status.as_u16(),
                     status_text: status.canonical_reason().unwrap_or("Unknown").to_string(),
+                    body: String::new(),
                 })
             }
         }
