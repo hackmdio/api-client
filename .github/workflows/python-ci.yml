@@ -51,7 +51,7 @@ jobs:
           uv run --frozen ruff format --check .
 
       - name: Typecheck
-        run: uv run --frozen mypy src tests
+        run: uv run --frozen mypy src tests examples
 
       - name: Run offline tests
         run: uv run --frozen pytest

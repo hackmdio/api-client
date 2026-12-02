@@ -80,7 +80,7 @@ Run from `python/` with [uv](https://docs.astral.sh/uv/):
 uv sync
 uv run python scripts/codegen.py   # regenerate from ../spec/hackmd-openapi.json
 uv run ruff check . && uv run ruff format --check .
-uv run mypy src tests
+uv run mypy src tests examples
 uv run pytest                      # offline tests, no token needed
 ```
 
