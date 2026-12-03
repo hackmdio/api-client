@@ -1,0 +1,78 @@
+name: Node.js CI
+
+on:
+  push:
+    branches: [master, develop]
+    paths:
+      - 'nodejs/**'
+      - 'examples/nodejs/**'
+      - 'examples/book-mode-conference/**'
+      - 'spec/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/nodejs-ci.yml'
+  pull_request:
+    branches: [master, develop]
+    paths:
+      - 'nodejs/**'
+      - 'examples/nodejs/**'
+      - 'examples/book-mode-conference/**'
+      - 'spec/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/nodejs-ci.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 22 is the minimum in package.json engines, 24 builds the npm release, 26 is the latest.
+        node-version: [22, 24, 26]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: "pnpm"
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: nodejs
+        run: pnpm install --frozen-lockfile
+
+      - name: Check generated client
+        working-directory: nodejs
+        run: pnpm check:generated
+
+      - name: Typecheck
+        working-directory: nodejs
+        run: pnpm typecheck
+
+      - name: Run lint
+        working-directory: nodejs
+        run: pnpm lint
+
+      - name: Build
+        working-directory: nodejs
+        run: pnpm build
+
+      - name: Build API reference
+        working-directory: nodejs
+        run: pnpm docs:build
+
+      - name: Run tests
+        working-directory: nodejs
+        env:
+          HACKMD_ACCESS_TOKEN: "test_token_123456789"
+        run: pnpm test

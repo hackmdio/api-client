@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
-const spec = JSON.parse(await readFile(new URL('spec/hackmd-openapi.json', root), 'utf8'))
+const spec = JSON.parse(await readFile(new URL('../spec/hackmd-openapi.json', root), 'utf8'))
 const raw = await readFile(new URL('src/generated/sdk.gen.ts', root), 'utf8')
 const rawFunctions = new Set([...raw.matchAll(/^export const (\w+)\s*=/gm)].map(match => match[1]))
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete'])

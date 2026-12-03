@@ -3,7 +3,7 @@
  *
  * Generated, one-to-one HackMD API operations and their wire types.
  *
- * This surface is regenerated from `spec/hackmd-openapi.json`. Use the
+ * This surface is regenerated from the repository's `spec/hackmd-openapi.json`. Use the
  * hand-written `API` class from the package root when you need its compatibility
  * helpers such as response unwrapping, retries, and ETag handling.
  */

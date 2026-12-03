@@ -1,0 +1,13 @@
+default:
+    @just --list
+
+# Regenerate src/generated/ from ../spec/hackmd-openapi.json
+codegen:
+    cargo run --locked -p xtask -- codegen
+
+check:
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo test --locked
+    cargo check --examples
+    cargo doc --no-deps

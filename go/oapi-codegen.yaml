@@ -1,0 +1,12 @@
+# Config for oapi-codegen; run `go generate ./...` from go/.
+package: hackmd
+output: hackmd.gen.go
+generate:
+  models: true
+  client: true
+output-options:
+  # Nullable fields become nullable.Nullable[T], so a request can omit a
+  # field (leave unchanged) or send an explicit null (clear it).
+  nullable-type: true
+  overlay:
+    path: overlay.yaml

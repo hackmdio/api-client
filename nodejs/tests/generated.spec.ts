@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { API, CommentPermissionType, NotePermissionRole, NotePublishType, TeamVisibilityType } from '../src'
 import * as generatedSdk from '../src/generated/sdk.gen'
 import { client, createClient, getMe, operationRegistry } from '../src/raw'
-import * as openApiDocument from '../spec/hackmd-openapi.json'
+import * as openApiDocument from '../../spec/hackmd-openapi.json'
 import { server } from './mock'
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const

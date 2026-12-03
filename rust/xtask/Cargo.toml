@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+openapiv3 = "2"
+prettyplease = "0.2"
+progenitor = { version = "=0.16.0", default-features = false }
+serde_json = { version = "1", features = ["preserve_order"] }
+syn = "2"

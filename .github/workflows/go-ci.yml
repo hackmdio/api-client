@@ -1,0 +1,46 @@
+name: Go CI
+
+on:
+  push:
+    branches: [master, develop]
+    paths:
+      - 'go/**'
+      - 'spec/**'
+      - '.github/workflows/go-ci.yml'
+  pull_request:
+    paths:
+      - 'go/**'
+      - 'spec/**'
+      - '.github/workflows/go-ci.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: go
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Check generated client
+        run: |
+          go generate ./...
+          git diff --exit-code -- .
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...

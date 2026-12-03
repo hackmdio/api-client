@@ -8,9 +8,8 @@
     "start": "tsx index.ts",
     "dev": "tsx watch index.ts"
   },
-  "packageManager": "pnpm@10.33.2",
   "dependencies": {
-    "@hackmd/api": "file:../../nodejs",
+    "@hackmd/api": "workspace:*",
     "dotenv": "^16.4.5",
     "lodash": "^4.17.21",
     "moment": "^2.29.4"

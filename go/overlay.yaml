@@ -1,0 +1,17 @@
+# Go-only fixes applied to ../spec/hackmd-openapi.json before generation.
+overlay: 1.0.0
+info:
+  title: HackMD Go client fixes
+  version: 1.0.0
+actions:
+  # User has both `teams` and a legacy `Teams` property; Go needs distinct names.
+  - target: $.components.schemas.User.properties.Teams
+    update:
+      x-go-name: LegacyTeams
+  # Name the object form of the create-note bodies instead of CreateNoteJSONBody0.
+  - target: $.paths['/notes'].post.requestBody.content['application/json'].schema.anyOf[0]
+    update:
+      x-go-type-name: CreateNoteOptions
+  - target: $.paths['/teams/{teampath}/notes'].post.requestBody.content['application/json'].schema.anyOf[0]
+    update:
+      x-go-type-name: CreateTeamNoteOptions
