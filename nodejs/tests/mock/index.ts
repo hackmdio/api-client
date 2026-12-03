@@ -22,10 +22,10 @@ export const server = setupServer(
 
     // Return successful response with mock user data
     return HttpResponse.json({
-      id: faker.datatype.uuid(),
-      name: faker.name.fullName(),
+      id: faker.string.uuid(),
+      name: faker.person.fullName(),
       email: faker.internet.email(),
-      userPath: faker.internet.userName(),
+      userPath: faker.internet.username(),
       photo: faker.image.avatar(),
       teams: [],
       upgraded: false,
