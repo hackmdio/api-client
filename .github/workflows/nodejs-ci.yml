@@ -27,6 +27,10 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # 22 is the minimum in package.json engines, 24 builds the npm release, 26 is the latest.
+        node-version: [22, 24, 26]
 
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +43,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node-version }}
           cache: "pnpm"
           cache-dependency-path: pnpm-lock.yaml
 
