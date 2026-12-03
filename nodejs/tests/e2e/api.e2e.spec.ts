@@ -23,6 +23,17 @@ function isNotFound (err: unknown): boolean {
 describe('HackMD API (live e2e)', () => {
   let client: API
 
+  /** Folder deletes are eventually consistent: the folder stays listed for a second or two. */
+  async function folderGone (id: string, timeoutMs = 10_000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const folders = await client.getFolderList()
+      if (!folders.some(f => f.id === id)) return true
+      if (Date.now() >= deadline) return false
+      await setTimeout(500)
+    }
+  }
+
   beforeAll(() => {
     const token = process.env.HACKMD_ACCESS_TOKEN
     assertToken(token)
@@ -267,13 +278,11 @@ describe('HackMD API (live e2e)', () => {
           }
 
           await client.deleteFolder(childFolderId)
-          const listAfterChild = await client.getFolderList()
-          expect(listAfterChild.find(f => f.id === childFolderId)).toBeUndefined()
+          expect(await folderGone(childFolderId)).toBe(true)
           childFolderId = ''
 
           await client.deleteFolder(parentFolderId)
-          const listAfterParent = await client.getFolderList()
-          expect(listAfterParent.find(f => f.id === parentFolderId)).toBeUndefined()
+          expect(await folderGone(parentFolderId)).toBe(true)
           parentFolderId = ''
         } catch (err) {
           for (const id of [childFolderId, parentFolderId]) {

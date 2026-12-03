@@ -87,6 +87,15 @@ go vet ./...
 go test ./...
 ```
 
+Live E2E tests are behind the `e2e` build tag and skip without a token:
+
+```bash
+HACKMD_ACCESS_TOKEN=... go test -tags e2e -run Live -v .                        # read-only
+HACKMD_ACCESS_TOKEN=... HACKMD_E2E_MUTATIONS=1 go test -tags e2e -run Live -v . # writes
+```
+
+Use a dedicated account. Deleted notes stay in trash, and uploaded images may remain.
+
 `hackmd.gen.go` is generated and committed; do not edit it by hand. Go-only spec fixes are in
 `overlay.yaml` (an [OpenAPI Overlay](https://spec.openapis.org/overlay/latest.html)). The
 generator version is pinned with the `tool` directive in `go.mod`.

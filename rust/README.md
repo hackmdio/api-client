@@ -253,4 +253,13 @@ Download a newer spec with `just spec-pull` from the repository root; it is shar
 client. Spec fixes applied before generation are in `xtask/src/patches.rs`. CI fails if the
 generated code is out of date.
 
+Live E2E tests in `tests/live.rs` are ignored by default:
+
+```bash
+HACKMD_ACCESS_TOKEN=... cargo test --test live -- --ignored --test-threads=1                        # read-only
+HACKMD_ACCESS_TOKEN=... HACKMD_E2E_MUTATIONS=1 cargo test --test live -- --ignored --test-threads=1 # writes
+```
+
+Use a dedicated account. Deleted notes stay in trash, and uploaded images may remain.
+
 Publishing is not set up yet. Releases will use `rust-v*` tags.
