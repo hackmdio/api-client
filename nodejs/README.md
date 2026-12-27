@@ -98,6 +98,32 @@ The client will automatically retry requests that fail with:
 
 POST, PATCH, and trash restore operations are never retried automatically.
 
+### Handling errors
+
+When response wrapping is enabled (the default for the high-level client), HTTP
+errors can be distinguished using the error classes exported from `@hackmd/api`.
+After any configured retries are exhausted:
+
+```typescript
+import { API, HttpResponseError, TooManyRequestsError } from '@hackmd/api'
+
+const client = new API('YOUR_ACCESS_TOKEN')
+try {
+  await client.getMe()
+} catch (error) {
+  if (error instanceof TooManyRequestsError) {
+    console.log(error.userRemaining, error.resetAfter)
+  } else if (error instanceof HttpResponseError) {
+    console.log(error.code, error.statusText)
+  } else {
+    throw error
+  }
+}
+```
+
+The package also exports `HackMDError`, `MissingRequiredArgument`, and
+`InternalServerError`. Unwrapped network errors may still be Axios errors.
+
 ### Response Data Handling
 
 By default, the client automatically unwraps the response data from the Axios response object. You can control this behavior using the `unwrapData` option:
