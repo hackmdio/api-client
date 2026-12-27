@@ -831,5 +831,6 @@ export class API {
 }
 
 export * from './type.js'
+export * from './error.js'
 
 export default API
