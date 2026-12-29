@@ -9,6 +9,10 @@ name: OpenAPI sync
 #   - secret   OPENAPI_SYNC_APP_PRIVATE_KEY
 # Without them the workflow runs in detect-only mode: it fails when the spec has
 # drifted, and a maintainer runs `pnpm spec:pull && pnpm codegen` by hand.
+#
+# The job stops only when the spec is invalid or codegen fails. Type errors in the
+# hand-written wrappers, for example after a schema is removed, do not block the
+# PR: CI on the PR reports them, and they are fixed there.
 
 on:
   schedule:
@@ -19,12 +23,16 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: openapi-sync
   cancel-in-progress: false
 
 env:
+  SYNC_BRANCH: chore/openapi-sync
+  BOT_NAME: github-actions[bot]
+  BOT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
   OASDIFF_VERSION: 1.34.0
   OASDIFF_SHA256: 7c88e09fd500b231af2819eb21f6fdfc7bcdfe2741d2c1937c59e7b72c8a575a
 
@@ -33,6 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
+        shell: bash # enables pipefail
         working-directory: nodejs
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +66,11 @@ jobs:
         run: |
           cp spec/hackmd-openapi.json "$RUNNER_TEMP/old.json"
           pnpm spec:pull
+          # Codegen accepts a spec without paths and would remove every operation.
+          if ! jq -e '.paths | length > 0' spec/hackmd-openapi.json > /dev/null; then
+            echo "::error::The live OpenAPI spec is invalid or has no paths."
+            exit 1
+          fi
           if git diff --quiet -- spec; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Spec is up to date."
@@ -66,10 +80,7 @@ jobs:
 
       - name: Regenerate client
         if: steps.pull.outputs.changed == 'true'
-        run: |
-          pnpm codegen
-          pnpm typecheck
-          pnpm build
+        run: pnpm codegen
 
       - name: Install oasdiff
         if: steps.pull.outputs.changed == 'true'
@@ -90,10 +101,11 @@ jobs:
           jq -r "$ops" spec/hackmd-openapi.json > "$RUNNER_TEMP/new-ops.txt"
           added=$(comm -13 "$RUNNER_TEMP/old-ops.txt" "$RUNNER_TEMP/new-ops.txt" | sed 's/^/- `/; s/$/`/')
           removed=$(comm -23 "$RUNNER_TEMP/old-ops.txt" "$RUNNER_TEMP/new-ops.txt" | sed 's/^/- `/; s/$/`/')
-          breaking_count=$(oasdiff breaking "$RUNNER_TEMP/old.json" spec/hackmd-openapi.json --format json | jq 'length')
+          # Without --flatten-allof, refactoring into allOf is reported as breaking.
+          breaking_count=$(oasdiff breaking "$RUNNER_TEMP/old.json" spec/hackmd-openapi.json --flatten-allof --format json | jq 'length')
           breaking=""
           if [ "$breaking_count" -gt 0 ]; then
-            breaking=$(oasdiff breaking "$RUNNER_TEMP/old.json" spec/hackmd-openapi.json)
+            breaking=$(oasdiff breaking "$RUNNER_TEMP/old.json" spec/hackmd-openapi.json --flatten-allof)
           fi
 
           if [ -n "$breaking" ]; then
@@ -113,35 +125,59 @@ jobs:
             echo
             echo "### Breaking changes (oasdiff)"
             if [ -n "$breaking" ]; then
-              echo '```'
+              # Longer than any fence likely to appear in text from the spec
+              echo '``````````'
               echo "$breaking"
-              echo '```'
+              echo '``````````'
             else
               echo "None detected."
             fi
             echo
             echo "### Before merging"
-            echo "- If \`tests/coverage.spec.ts\` fails, wrap each new operation in \`src/index.ts\` or add it to \`RAW_ONLY\`."
+            echo "- Fix type errors in \`src\` if a schema or operation was removed or renamed."
+            echo "- If \`tests/generated.spec.ts\` reports missing operations, add an \`API\` method in \`src/index.ts\` or list them in \`RAW_ONLY\`."
+            echo "- Push fixes to this branch. The sync leaves the branch alone once it has commits from anyone else."
             echo "- Update the README if the high-level \`API\` changed."
             echo "- Added operations mean a minor release; \`breaking-api\` means a major release."
           } > "$RUNNER_TEMP/pr-body.md"
           cat "$RUNNER_TEMP/pr-body.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create GitHub App token
+      # create-pull-request resets the branch, which would drop commits pushed by reviewers.
+      - name: Check for reviewer commits
         if: steps.pull.outputs.changed == 'true' && vars.OPENAPI_SYNC_APP_ID != ''
+        id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=develop&head=$GITHUB_REPOSITORY_OWNER:$SYNC_BRANCH" --jq '.[0].number // empty')
+          commits=""
+          if [ -n "$pr" ]; then
+            commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/commits" --jq '.[] | select(.commit.committer.email != env.BOT_EMAIL) | .sha')
+          fi
+          if [ -n "$commits" ]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Sync PR #$pr has commits from reviewers, so it was not updated. Merge or close it to resume the sync."
+          else
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub App token
+        if: steps.branch.outputs.update == 'true'
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ vars.OPENAPI_SYNC_APP_ID }}
           private-key: ${{ secrets.OPENAPI_SYNC_APP_PRIVATE_KEY }}
 
       - name: Open or update sync PR
         if: steps.app-token.outcome == 'success'
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7.0.11
         with:
           token: ${{ steps.app-token.outputs.token }}
           base: develop
-          branch: chore/openapi-sync
+          branch: ${{ env.SYNC_BRANCH }}
+          author: ${{ env.BOT_NAME }} <${{ env.BOT_EMAIL }}>
+          committer: ${{ env.BOT_NAME }} <${{ env.BOT_EMAIL }}>
           delete-branch: true
           add-paths: |
             nodejs/spec/hackmd-openapi.json

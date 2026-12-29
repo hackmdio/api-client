@@ -8,6 +8,12 @@ import { server } from './mock'
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const
 
+/**
+ * Operations exposed only through `@hackmd/api/raw`, without an `API` method.
+ * Use the raw function name, for example `getNote`.
+ */
+const RAW_ONLY: readonly string[] = []
+
 type OpenApiOperation = {
   operationId?: string
   responses?: Record<string, unknown>
@@ -69,10 +75,10 @@ describe('generated raw API', () => {
     expect(NotePermissionRole).toEqual({ OWNER: 'owner', SIGNED_IN: 'signed_in', GUEST: 'guest' })
   })
 
-  test('the compatibility API covers every raw operation', () => {
+  test('the compatibility API covers every raw operation not marked raw-only', () => {
     const apiMethods = new Set(Object.getOwnPropertyNames(API.prototype))
     const missing = operationNamesFromSpec().filter(name => !apiMethods.has(name))
-    expect(missing).toEqual([])
+    expect(missing).toEqual([...RAW_ONLY].sort())
   })
 
   test('detail GETs have only the documented 200 success response', () => {
