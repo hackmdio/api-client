@@ -1,12 +1,16 @@
 # HackMD Node.js API Client
 
-![npm](https://img.shields.io/npm/v/@hackmd/api)
+[![Version](https://img.shields.io/npm/v/@hackmd/api.svg)](https://www.npmjs.com/package/@hackmd/api)
+[![Downloads/week](https://img.shields.io/npm/dw/@hackmd/api.svg)](https://www.npmjs.com/package/@hackmd/api)
+[![License](https://img.shields.io/npm/l/@hackmd/api.svg)](https://github.com/hackmdio/api-client/blob/develop/LICENSE)
+
+See the [API reference](https://hackmdio.github.io/api-client/) for every method and type.
 
 ## About
 
-This is a Node.js client for the [HackMD API](https://hackmd.io/).
+This is a Node.js client for the [HackMD API](https://hackmd.io/@docs/developer-portal).
 
-You can sign up for an account at [hackmd.io](https://hackmd.io/), and then create access tokens for your projects by following the [HackMD API documentation](https://hackmd.io/@hackmd-api/developer-portal).
+You can sign up for an account at [hackmd.io](https://hackmd.io/), and then create access tokens for your projects by following the [HackMD API documentation](https://hackmd.io/@docs/developer-portal).
 
 For bugs and feature requests, please open an issue or pull request on [GitHub](https://github.com/hackmdio/api-client).
 

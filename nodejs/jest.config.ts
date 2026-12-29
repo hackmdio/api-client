@@ -3,7 +3,11 @@ import type { JestConfigWithTsJest } from "ts-jest"
 const customJestConfig: JestConfigWithTsJest = {
   preset: "ts-jest",
   testEnvironment: "node",
-  transformIgnorePatterns: ["<rootDir>/node_modules/"],
+  // @faker-js/faker 10 is ESM-only, so Jest has to transform it too.
+  transform: {
+    "^.+\\.(t|j)s$": "ts-jest",
+  },
+  transformIgnorePatterns: ["/node_modules/(?!(\\.pnpm|@faker-js)/)"],
   extensionsToTreatAsEsm: [".ts"],
   moduleNameMapper: {
     "^(\\.{1,2}/.*)\\.js$": "$1",
